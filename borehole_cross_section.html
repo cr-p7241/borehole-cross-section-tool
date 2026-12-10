@@ -26,28 +26,29 @@ button.sec{background:transparent;color:var(--ink);border:1px solid var(--line)}
 .chips{display:flex;flex-wrap:wrap;gap:4px}.chips label{display:inline-flex;gap:4px;align-items:center;margin:0;padding:2px 7px;border:1px solid var(--line);border-radius:12px;color:var(--ink)}
 #wrap{overflow:auto;background:#fff;border:1px solid var(--line);border-radius:10px}
 #svg{display:block;width:100%;min-width:760px;height:auto}
+#mapwrap svg{display:block;width:100%;min-width:560px;height:auto}
 .empty{padding:60px 20px;text-align:center;color:var(--mute)}
 </style></head><body>
 <header><h1>Borehole Cross-Section Builder</h1>
 <button id="sample">Load sample data</button>
-<button class="sec" id="svgx">Export SVG</button><button class="sec" id="pngx">Export PNG</button></header>
+<button class="sec" id="svgx">Export section SVG</button><button class="sec" id="pngx">Export section PNG</button><button class="sec" id="msvg">Export map SVG</button><button class="sec" id="mpng">Export map PNG</button></header>
 <main>
 <aside>
 <div id="uploads"></div>
-<div class="card"><h2>Section settings</h2>
+<div class="card"><h2>Cross section settings</h2>
 <label>Title</label><input type="text" id="title" value="Geological cross-section A–A’">
 <label>Depths in lithology / screen / water tables are measured from</label>
 <select id="ref"><option value="gl">Ground level</option><option value="toc">Top of casing</option></select>
 <div class="row"><div><label>Section start</label><select id="s0"></select></div><div><label>Section end</label><select id="s1"></select></div></div>
 <div class="row"><div><label>Max offset from line</label><input type="number" id="off" value="50" min="0"></div><div><label>Unit</label><input type="text" id="unit" value="m"></div></div>
 <label>Vertical stretch <span id="vsv">1.0</span>×</label><input type="range" id="vs" min="0.5" max="2.5" step="0.1" value="1" style="width:100%">
-<label>Log width <span id="lwv">26</span> px</label><input type="range" id="lw" min="12" max="60" step="2" value="26" style="width:100%">
+<label>Borehole log width <span id="lwv">26</span> px</label><input type="range" id="lw" min="1" max="60" step="1" value="26" style="width:100%">
 <label><input type="checkbox" id="corr" checked style="width:auto"> Correlate matching lithologies</label>
 <label><input type="checkbox" id="wl" checked style="width:auto"> Show water levels</label>
 <label>Boreholes shown</label><div class="chips" id="chips"></div>
 </div></aside>
 <section><div id="wrap"><div class="empty">Upload your data (or load the sample) to draw a section.</div></div>
-<p class="stat" id="info"></p></section>
+<p class="stat" id="info"></p><div id="mapwrap" style="margin-top:12px"></div></section>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
@@ -60,14 +61,14 @@ const T={
  screen:{label:'3. Screen intervals (optional)',f:[['id','Hole ID',/(hole|bore|well|loc|point).*(id|name|no)|^(id|name|hole|bore|well)/i],['from','Screen from',/^(from|top|start|depth.?from)/i],['to','Screen to',/^(to|bottom|base|end|depth.?to)/i]]},
  water:{label:'4. Water levels (optional)',f:[['id','Hole ID',/(hole|bore|well|loc|point).*(id|name|no)|^(id|name|hole|bore|well)/i],['d','Depth to water',/water|swl|gwl|depth|level/i]]}
 };
-const data={},map={};
+const data={},map={},xs=[];
 function parseText(t){const first=t.split(/\r?\n/)[0];const d=first.includes('\t')?'\t':(first.split(';').length>first.split(',').length?';':',');
  const rows=[];let r=[],c='',q=false;for(let i=0;i<t.length;i++){const ch=t[i];
   if(q){if(ch==='"'){if(t[i+1]==='"'){c+='"';i++}else q=false}else c+=ch}
   else if(ch==='"')q=true;else if(ch===d){r.push(c);c=''}else if(ch==='\n'||ch==='\r'){if(ch==='\r'&&t[i+1]==='\n')i++;r.push(c);rows.push(r);r=[];c=''}else c+=ch}
  if(c!==''||r.length){r.push(c);rows.push(r)}
  const h=rows.shift().map(x=>x.trim());return{headers:h,rows:rows.filter(x=>x.some(v=>v!=='')).map(x=>Object.fromEntries(h.map((k,i)=>[k,x[i]??''])))}}
-function ingest(k,tbl){data[k]=tbl;const used=new Set();map[k]={};
+function ingest(k,tbl){data[k]=tbl;const used=new Set();map[k]={};if(k==='litho')xs.length=0;
  T[k].f.forEach(([f,,re])=>{const h=tbl.headers.find(h=>!used.has(h)&&re.test(h));if(h){map[k][f]=h;used.add(h)}});
  renderUploads();refreshHoleLists();draw()}
 async function loadFile(k,file){const ext=file.name.split('.').pop().toLowerCase();
@@ -77,15 +78,19 @@ async function loadFile(k,file){const ext=file.name.split('.').pop().toLowerCase
   ingest(k,{headers:Object.keys(rows[0]||{}),rows})}}catch(e){alert('Could not read file: '+e.message)}}
 function renderUploads(){$('#uploads').innerHTML=Object.keys(T).map(k=>{const d=data[k];
  return `<div class="card"><h2>${T[k].label}</h2><input type="file" data-k="${k}" accept=".csv,.tsv,.txt,.xls,.xlsx,.xlsm,.ods">`+
- (d?`<div class="stat">${d.rows.length} rows loaded. Column mapping:</div><div class="map">`+T[k].f.map(([f,l])=>`<div><label>${l}</label><select data-k="${k}" data-f="${f}"><option value="">— none —</option>${d.headers.map(h=>`<option ${map[k][f]===h?'selected':''}>${esc(h)}</option>`).join('')}</select></div>`).join('')+'</div>':'')+'</div>'}).join('');
+ (d?`<div class="stat">${d.rows.length} rows loaded. Column mapping:</div><div class="map">`+T[k].f.map(([f,l])=>`<div><label>${l}</label><select data-k="${k}" data-f="${f}"><option value="">— none —</option>${d.headers.map(h=>`<option ${map[k][f]===h?'selected':''}>${esc(h)}</option>`).join('')}</select></div>`).join('')+'</div>'+(k==='litho'?litExtra(d):''):'')+'</div>'}).join('');
  document.querySelectorAll('#uploads input[type=file]').forEach(i=>i.onchange=()=>i.files[0]&&loadFile(i.dataset.k,i.files[0]));
- document.querySelectorAll('#uploads select').forEach(s=>s.onchange=()=>{map[s.dataset.k][s.dataset.f]=s.value;refreshHoleLists();draw()})}
+ document.querySelectorAll('#uploads select').forEach(s=>s.onchange=()=>{if(s.dataset.s!==undefined)xs[+s.dataset.s][s.dataset.f]=s.value;else map[s.dataset.k][s.dataset.f]=s.value;refreshHoleLists();draw()});
+ document.querySelectorAll('#uploads button[data-act]').forEach(b=>b.onclick=()=>{if(b.dataset.act==='add')xs.push({});else xs.pop();renderUploads();refreshHoleLists();draw()})}
+function litExtra(d){const opt=v=>`<option value="">— none —</option>`+d.headers.map(h=>`<option ${v===h?'selected':''}>${esc(h)}</option>`).join('');
+ return xs.map((s,i)=>`<div class="stat"><b>Extra interval set ${i+2}</b></div><div class="map">`+[['from','Depth from'],['to','Depth to'],['desc','Lithology']].map(([f,l])=>`<div><label>${l}</label><select data-k="litho" data-s="${i}" data-f="${f}">${opt(s[f])}</select></div>`).join('')+'</div>').join('')
+ +`<div class="row" style="margin-top:8px"><button class="sec" data-act="add">+ Add another from / to / lithology set</button>`+(xs.length?`<button class="sec" data-act="del">Remove last set</button>`:'')+`</div><div class="stat">Use extra sets when each row has several from / to / lithology columns. Tables with one interval per row need only the first set.</div>`}
 let excluded=new Set();
 function allHoles(){const m=map.collar,c=data.collar;if(!c||!m||!m.id||!m.gl)return[];const H={},ref=$('#ref').value;
  c.rows.forEach(r=>{const id=String(r[m.id]).trim();if(!id)return;const gl=num(r[m.gl]);if(isNaN(gl))return;let toc=num(r[m.toc]);if(isNaN(toc))toc=gl;
   H[id]={id,gl,toc,td:num(r[m.td]),x:num(r[m.x]),y:num(r[m.y]),ch:num(r[m.chain]),lit:[],scr:[],wl:null}});
  const rd=(k,fn)=>{const d=data[k],mm=map[k];if(!d||!mm||!mm.id)return;d.rows.forEach(r=>{const h=H[String(r[mm.id]).trim()];if(h)fn(h,r,mm)})};
- rd('litho',(h,r,mm)=>{const a=num(r[mm.from]),b=num(r[mm.to]);if(!isNaN(a)&&!isNaN(b))h.lit.push({a,b,d:String(r[mm.desc]??'').trim()||'Unknown'})});
+ rd('litho',(h,r,mm)=>{[mm,...xs].forEach(m=>{const a=num(r[m.from]),b=num(r[m.to]);if(!isNaN(a)&&!isNaN(b))h.lit.push({a,b,d:String(r[m.desc]??'').trim()||'Unknown'})})});
  rd('screen',(h,r,mm)=>{const a=num(r[mm.from]),b=num(r[mm.to]);if(!isNaN(a)&&!isNaN(b))h.scr.push({a,b})});
  rd('water',(h,r,mm)=>{const d=num(r[mm.d]);if(!isNaN(d))h.wl=d});
  return Object.values(H).map(h=>{h.lit.sort((p,q)=>p.a-q.a);if(isNaN(h.td))h.td=Math.max(0,...h.lit.map(l=>l.b),...h.scr.map(s=>s.b));
@@ -95,10 +100,11 @@ function refreshHoleLists(){const hs=allHoles(),opts=hs.map(h=>`<option>${esc(h.
  if(hs.find(h=>h.id===p0))$('#s0').value=p0;if(hs.find(h=>h.id===p1))$('#s1').value=p1;else if(hs.length)$('#s1').value=hs[hs.length-1].id;
  $('#chips').innerHTML=hs.map(h=>`<label><input type="checkbox" data-id="${esc(h.id)}" ${excluded.has(h.id)?'':'checked'} style="width:auto">${esc(h.id)}</label>`).join('');
  document.querySelectorAll('#chips input').forEach(i=>i.onchange=()=>{i.checked?excluded.delete(i.dataset.id):excluded.add(i.dataset.id);draw()})}
-function sectionHoles(){let hs=allHoles().filter(h=>!excluded.has(h.id));const a=hs.find(h=>h.id===$('#s0').value),b=hs.find(h=>h.id===$('#s1').value),mo=+$('#off').value;
+const compass=a=>['N','NE','E','SE','S','SW','W','NW'][Math.round(a/45)%8];
+let secLine=null;function sectionHoles(){secLine=null;let hs=allHoles().filter(h=>!excluded.has(h.id));const a=hs.find(h=>h.id===$('#s0').value),b=hs.find(h=>h.id===$('#s1').value),mo=+$('#off').value;
  const xy=h=>!isNaN(h.x)&&!isNaN(h.y);
  if(a&&b&&a!==b&&xy(a)&&xy(b)){const dx=b.x-a.x,dy=b.y-a.y,L=Math.hypot(dx,dy);
-  hs.forEach(h=>{if(xy(h)){h.ch=((h.x-a.x)*dx+(h.y-a.y)*dy)/L;h.off=Math.abs(((h.x-a.x)*dy-(h.y-a.y)*dx)/L)}else{h.off=Infinity}});
+  secLine={a,b,dx,dy,L,mo};hs.forEach(h=>{if(xy(h)){const t=((h.x-a.x)*dx+(h.y-a.y)*dy)/L;h.ch=t;const ox=h.x-(a.x+dx*t/L),oy=h.y-(a.y+dy*t/L);h.off=Math.hypot(ox,oy);h.oaz=(Math.atan2(ox,oy)*180/Math.PI+360)%360}else{h.off=Infinity}});
   hs=hs.filter(h=>h.off<=mo)}
  else if(hs.every(h=>!isNaN(h.ch))){}else hs.forEach((h,i)=>h.ch=i*50);
  return hs.sort((p,q)=>p.ch-q.ch)}
@@ -106,9 +112,9 @@ const KW=[['regolith','#8a6f4d'],['weathered','#b58b6a'],['pumice','#ece4c4'],['
 const palette={};const cat=d=>d.toLowerCase().trim();
 const colour=c=>{const k=KW.find(([w])=>c.includes(w));if(k)return k[1];if(!palette[c]){let h=0;for(const ch of c)h=(h*31+ch.charCodeAt(0))%360;palette[c]=`hsl(${h},35%,72%)`}return palette[c]};
 function draw(){const hs=sectionHoles(),wrap=$('#wrap');
- if(!hs.length){wrap.innerHTML='<div class="empty">Upload collar and lithology data (or load the sample) to draw a section.</div>';$('#info').textContent='';return}
+ if(!hs.length){wrap.innerHTML='<div class="empty">Upload collar and lithology data (or load the sample) to draw a section.</div>';$('#info').textContent='';$('#mapwrap').innerHTML='';return}
  $('#vsv').textContent=(+$('#vs').value).toFixed(1);$('#lwv').textContent=$('#lw').value;
- const lw=+$('#lw').value,u=esc($('#unit').value),W=Math.max(1000,hs.length*120),ml=80,mr=40,mt=70,plotW=W-ml-mr;
+ const lw=+$('#lw').value,u=esc($('#unit').value),W=Math.max(1000,hs.length*120),ml=80,mr=40,mt=105,plotW=W-ml-mr;
  const c0=hs[0].ch,c1=hs[hs.length-1].ch,sx=(plotW-lw*2-30)/((c1-c0)||1);
  const X=h=>hs.length===1?ml+plotW/2:ml+lw+(h.ch-c0)*sx;
  let zmax=Math.max(...hs.map(h=>Math.max(h.gl,h.toc))),zmin=Math.min(...hs.map(h=>h.gl-h.td));
@@ -137,6 +143,7 @@ function draw(){const hs=sectionHoles(),wrap=$('#wrap');
   if(h.toc!==h.gl)s+=`<line x1="${cx-5}" x2="${cx+5}" y1="${top}" y2="${top}" stroke="#222" stroke-width="2"/>`;
   if($('#wl').checked&&h.wl!=null){const y=Y(h.E(h.wl)),xx=x0-6;s+=`<polygon points="${xx-5},${y-7} ${xx+5},${y-7} ${xx},${y}" fill="#1d6fd6"/><text x="${xx-8}" y="${y+4}" text-anchor="end" font-size="9" fill="#1d6fd6">${h.E(h.wl).toFixed(2)}</text>`}
   s+=`<text x="${x}" y="${Math.min(top,Y(h.gl))-10}" text-anchor="middle" font-size="12" font-weight="700" fill="#111">${esc(h.id)}</text>`;
+  if(secLine&&h.oaz!==undefined){const yt=Math.min(top,Y(h.gl))-10,on=h.off<0.05;s+=`<text x="${x}" y="${yt-13}" text-anchor="middle" font-size="9" fill="#555">${on?'on line':h.off.toFixed(h.off<10?1:0)+' '+u+' '+compass(h.oaz)}</text>`+(on?'':`<text x="${x}" y="${yt-24}" text-anchor="middle" font-size="9" fill="#555">az ${Math.round(h.oaz)}°</text>`)}
   s+=`<text x="${x}" y="${Y(h.gl)-0+0}" dy="-2" text-anchor="middle" font-size="0"></text>`;
   s+=`<text x="${x}" y="${Y(h.gl-h.td)+14}" text-anchor="middle" font-size="10" fill="#444">TD ${+h.td.toFixed(2)}</text>`;
   s+=`<text x="${x}" y="${mt+plotH+22}" text-anchor="middle" font-size="10" fill="#444">${isNaN(h.ch)?'':h.ch.toFixed(0)}</text>`});
@@ -146,11 +153,39 @@ function draw(){const hs=sectionHoles(),wrap=$('#wrap');
  s+=`<rect x="${ml}" y="${yy-10}" width="8" height="12" fill="#38bdf8" stroke="#075985"/><text x="${ml+14}" y="${yy}" font-size="11" fill="#222">Screen</text><polygon points="${ml+90},${yy-9} ${ml+100},${yy-9} ${ml+95},${yy+1}" fill="#1d6fd6"/><text x="${ml+106}" y="${yy}" font-size="11" fill="#222">Water level</text><line x1="${ml+190}" x2="${ml+215}" y1="${yy-4}" y2="${yy-4}" stroke="#6b4a1e" stroke-width="1.6" stroke-dasharray="6 3"/><text x="${ml+221}" y="${yy}" font-size="11" fill="#222">Ground level</text></svg>`;
  wrap.innerHTML=s;
  const skipped=allHoles().length-excluded.size-hs.length;
- $('#info').textContent=`${hs.length} boreholes plotted`+(skipped>0?` · ${skipped} omitted (beyond max offset or missing coordinates)`:'');}
+ $('#info').textContent=`${hs.length} boreholes plotted`+(skipped>0?` · ${skipped} omitted (beyond max offset or missing coordinates)`:'');drawMap(hs)}
 function dl(name,blob){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
 $('#svgx').onclick=()=>{const e=$('#svg');if(!e)return;dl('cross_section.svg',new Blob([new XMLSerializer().serializeToString(e)],{type:'image/svg+xml'}))};
 $('#pngx').onclick=()=>{const e=$('#svg');if(!e)return;const vb=e.viewBox.baseVal,img=new Image(),url=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(e)],{type:'image/svg+xml'}));
  img.onload=()=>{const c=document.createElement('canvas');c.width=vb.width*2;c.height=vb.height*2;const g=c.getContext('2d');g.drawImage(img,0,0,c.width,c.height);c.toBlob(b=>dl('cross_section.png',b));URL.revokeObjectURL(url)};img.src=url};
+function drawMap(hs){const mw=$('#mapwrap'),has=h=>!isNaN(h.x)&&!isNaN(h.y),all=allHoles().filter(has),pl=hs.filter(has),ids=new Set(pl.map(h=>h.id));
+ if(!all.length){mw.innerHTML='<div class="empty">Map not shown: map the Easting (X) and Northing (Y) columns in the collars table to see the plan view.</div>';return}
+ const u=esc($('#unit').value),W=1000,ml=95,mt=60,mb=75,plotW=W-ml-40,maxH=520;
+ let x0=Math.min(...all.map(h=>h.x)),x1=Math.max(...all.map(h=>h.x)),y0=Math.min(...all.map(h=>h.y)),y1=Math.max(...all.map(h=>h.y));
+ const pad=Math.max(x1-x0,y1-y0,20)*.12;x0-=pad;x1+=pad;y0-=pad;y1+=pad;
+ const rx=x1-x0,ry=y1-y0,sc=Math.min(plotW/rx,maxH/ry),pw=rx*sc,ph=ry*sc,ox=ml+(plotW-pw)/2,H=mt+ph+mb,PX=x=>ox+(x-x0)*sc,PY=y=>mt+(y1-y)*sc;
+ const stp=r=>[1,2,5,10,20,50,100,200,500,1000,2000,5000,10000,20000,50000].find(v=>r/v<=6)||100000,sx=stp(rx),sy=stp(ry);
+ let s=`<svg id="mapsvg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" font-family="system-ui,Arial,sans-serif"><rect width="${W}" height="${H}" fill="#fff"/><text x="${W/2}" y="30" text-anchor="middle" font-size="17" font-weight="700" fill="#111">Plan view of borehole locations</text>`;
+ for(let e=Math.ceil(x0/sx)*sx;e<=x1;e+=sx)s+=`<line x1="${PX(e)}" x2="${PX(e)}" y1="${mt}" y2="${mt+ph}" stroke="#e8e8e8"/><text x="${PX(e)}" y="${mt+ph+16}" text-anchor="middle" font-size="10" fill="#333">${e}</text>`;
+ for(let n=Math.ceil(y0/sy)*sy;n<=y1;n+=sy)s+=`<line x1="${ox}" x2="${ox+pw}" y1="${PY(n)}" y2="${PY(n)}" stroke="#e8e8e8"/><text x="${ox-6}" y="${PY(n)+3}" text-anchor="end" font-size="10" fill="#333">${n}</text>`;
+ s+=`<rect x="${ox}" y="${mt}" width="${pw}" height="${ph}" fill="none" stroke="#333"/>`;
+ if(secLine){const {a,b,dx,dy,L,mo}=secLine,nx=-dy/L*mo,ny=dx/L*mo,ux=dx/L,uy=-dy/L;
+  s+=`<polygon points="${PX(a.x+nx)},${PY(a.y+ny)} ${PX(b.x+nx)},${PY(b.y+ny)} ${PX(b.x-nx)},${PY(b.y-ny)} ${PX(a.x-nx)},${PY(a.y-ny)}" fill="#2f6f5e" fill-opacity=".1"/>`+
+  `<line x1="${PX(a.x)}" y1="${PY(a.y)}" x2="${PX(b.x)}" y2="${PY(b.y)}" stroke="#2f6f5e" stroke-width="2" stroke-dasharray="8 4"/>`+
+  `<text x="${PX(a.x)-ux*16}" y="${PY(a.y)-uy*16+4}" text-anchor="middle" font-size="13" font-weight="700" fill="#2f6f5e">A</text><text x="${PX(b.x)+ux*16}" y="${PY(b.y)+uy*16+4}" text-anchor="middle" font-size="13" font-weight="700" fill="#2f6f5e">A’</text>`;
+  pl.forEach(h=>{const t=h.ch/L;s+=`<line x1="${PX(h.x)}" y1="${PY(h.y)}" x2="${PX(a.x+dx*t)}" y2="${PY(a.y+dy*t)}" stroke="#999" stroke-width=".8"/>`})}
+ all.filter(h=>!ids.has(h.id)).forEach(h=>{s+=`<circle cx="${PX(h.x)}" cy="${PY(h.y)}" r="4" fill="#fff" stroke="#888" stroke-width="1.3"/><text x="${PX(h.x)+8}" y="${PY(h.y)-6}" font-size="10" fill="#777">${esc(h.id)}</text>`});
+ pl.forEach(h=>{s+=`<circle cx="${PX(h.x)}" cy="${PY(h.y)}" r="5.5" fill="#1f5f4e" stroke="#fff" stroke-width="1.2"/><text x="${PX(h.x)+9}" y="${PY(h.y)-7}" font-size="11" font-weight="700" fill="#111">${esc(h.id)}</text>`});
+ const na=ox+pw-24,nb=mt+50;s+=`<polygon points="${na},${nb-30} ${na-8},${nb} ${na},${nb-8} ${na+8},${nb}" fill="#222"/><text x="${na}" y="${nb-36}" text-anchor="middle" font-size="13" font-weight="700" fill="#222">N</text>`;
+ const nl=[1,2,5,10,20,50,100,200,500,1000,2000,5000,10000].filter(v=>v*sc<=pw*.25).pop()||1,bx=ox+16,by=mt+ph-18;
+ s+=`<line x1="${bx}" x2="${bx+nl*sc}" y1="${by}" y2="${by}" stroke="#222" stroke-width="2.5"/><line x1="${bx}" x2="${bx}" y1="${by-5}" y2="${by+5}" stroke="#222"/><line x1="${bx+nl*sc}" x2="${bx+nl*sc}" y1="${by-5}" y2="${by+5}" stroke="#222"/><text x="${bx}" y="${by-9}" font-size="11" fill="#222">${nl} ${u}</text>`;
+ s+=`<text x="${ox+pw/2}" y="${mt+ph+36}" text-anchor="middle" font-size="12" fill="#333">Easting (${u})</text><text transform="translate(20 ${mt+ph/2}) rotate(-90)" text-anchor="middle" font-size="12" fill="#333">Northing (${u})</text>`;
+ const ly=mt+ph+62;s+=`<circle cx="${ml}" cy="${ly-4}" r="5" fill="#1f5f4e"/><text x="${ml+10}" y="${ly}" font-size="11" fill="#222">Borehole on section</text><circle cx="${ml+170}" cy="${ly-4}" r="4" fill="#fff" stroke="#888" stroke-width="1.3"/><text x="${ml+180}" y="${ly}" font-size="11" fill="#222">Borehole not on section</text>`;
+ if(secLine)s+=`<line x1="${ml+350}" x2="${ml+378}" y1="${ly-4}" y2="${ly-4}" stroke="#2f6f5e" stroke-width="2" stroke-dasharray="8 4"/><text x="${ml+384}" y="${ly}" font-size="11" fill="#222">Section line</text><rect x="${ml+470}" y="${ly-10}" width="22" height="12" fill="#2f6f5e" fill-opacity=".15"/><text x="${ml+498}" y="${ly}" font-size="11" fill="#222">Max offset corridor</text>`;
+ s+='</svg>';mw.innerHTML=`<div style="overflow:auto;background:#fff;border:1px solid var(--line);border-radius:10px">${s}</div>`}
+const svgBlob=e=>new Blob([new XMLSerializer().serializeToString(e)],{type:'image/svg+xml'});
+$('#msvg').onclick=()=>{const e=$('#mapsvg');if(e)dl('borehole_map.svg',svgBlob(e))};
+$('#mpng').onclick=()=>{const e=$('#mapsvg');if(!e)return;const vb=e.viewBox.baseVal,img=new Image(),url=URL.createObjectURL(svgBlob(e));img.onload=()=>{const c=document.createElement('canvas');c.width=vb.width*2;c.height=vb.height*2;c.getContext('2d').drawImage(img,0,0,c.width,c.height);c.toBlob(b=>dl('borehole_map.png',b));URL.revokeObjectURL(url)};img.src=url};
 ['ref','s0','s1','off','unit','title','vs','lw','corr','wl'].forEach(id=>$('#'+id).addEventListener('input',()=>{if(id==='ref')refreshHoleLists();draw()}));
 $('#sample').onclick=()=>{let c='HoleID,Easting,Northing,GroundElev,TopCasingElev,TotalDepth\n',l='HoleID,From,To,Lithology\n',sc='HoleID,From,To\n',w='HoleID,DepthToWater\n';
  for(let i=0;i<6;i++){const id='BH0'+(i+1),gl=(12.4-0.35*i+(i==3?.5:0)).toFixed(2),td=14+(i%3);

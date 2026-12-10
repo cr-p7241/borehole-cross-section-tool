@@ -14,4 +14,4 @@ html_path = Path(__file__).parent / "borehole_cross_section.html"
 # Re-read on every rerun so edits to the HTML show up after a browser refresh
 html = html_path.read_text(encoding="utf-8")
 
-components.html(html, height=1300, scrolling=True)
+components.html(html, height=2400, scrolling=True)
