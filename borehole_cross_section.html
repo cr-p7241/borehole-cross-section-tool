@@ -61,14 +61,14 @@ const T={
  screen:{label:'3. Screen intervals (optional)',f:[['id','Hole ID',/(hole|bore|well|loc|point).*(id|name|no)|^(id|name|hole|bore|well)/i],['from','Screen from',/^(from|top|start|depth.?from)/i],['to','Screen to',/^(to|bottom|base|end|depth.?to)/i]]},
  water:{label:'4. Water levels (optional)',f:[['id','Hole ID',/(hole|bore|well|loc|point).*(id|name|no)|^(id|name|hole|bore|well)/i],['d','Depth to water',/water|swl|gwl|depth|level/i]]}
 };
-const data={},map={},xs=[];
+const data={},map={},xs=[],sxs=[];
 function parseText(t){const first=t.split(/\r?\n/)[0];const d=first.includes('\t')?'\t':(first.split(';').length>first.split(',').length?';':',');
  const rows=[];let r=[],c='',q=false;for(let i=0;i<t.length;i++){const ch=t[i];
   if(q){if(ch==='"'){if(t[i+1]==='"'){c+='"';i++}else q=false}else c+=ch}
   else if(ch==='"')q=true;else if(ch===d){r.push(c);c=''}else if(ch==='\n'||ch==='\r'){if(ch==='\r'&&t[i+1]==='\n')i++;r.push(c);rows.push(r);r=[];c=''}else c+=ch}
  if(c!==''||r.length){r.push(c);rows.push(r)}
  const h=rows.shift().map(x=>x.trim());return{headers:h,rows:rows.filter(x=>x.some(v=>v!=='')).map(x=>Object.fromEntries(h.map((k,i)=>[k,x[i]??''])))}}
-function ingest(k,tbl){data[k]=tbl;const used=new Set();map[k]={};if(k==='litho')xs.length=0;
+function ingest(k,tbl){data[k]=tbl;const used=new Set();map[k]={};if(k==='litho')xs.length=0;if(k==='screen')sxs.length=0;
  T[k].f.forEach(([f,,re])=>{const h=tbl.headers.find(h=>!used.has(h)&&re.test(h));if(h){map[k][f]=h;used.add(h)}});
  renderUploads();refreshHoleLists();draw()}
 async function loadFile(k,file){const ext=file.name.split('.').pop().toLowerCase();
@@ -78,20 +78,23 @@ async function loadFile(k,file){const ext=file.name.split('.').pop().toLowerCase
   ingest(k,{headers:Object.keys(rows[0]||{}),rows})}}catch(e){alert('Could not read file: '+e.message)}}
 function renderUploads(){$('#uploads').innerHTML=Object.keys(T).map(k=>{const d=data[k];
  return `<div class="card"><h2>${T[k].label}</h2><input type="file" data-k="${k}" accept=".csv,.tsv,.txt,.xls,.xlsx,.xlsm,.ods">`+
- (d?`<div class="stat">${d.rows.length} rows loaded. Column mapping:</div><div class="map">`+T[k].f.map(([f,l])=>`<div><label>${l}</label><select data-k="${k}" data-f="${f}"><option value="">— none —</option>${d.headers.map(h=>`<option ${map[k][f]===h?'selected':''}>${esc(h)}</option>`).join('')}</select></div>`).join('')+'</div>'+(k==='litho'?litExtra(d):''):'')+'</div>'}).join('');
+ (d?`<div class="stat">${d.rows.length} rows loaded. Column mapping:</div><div class="map">`+T[k].f.map(([f,l])=>`<div><label>${l}</label><select data-k="${k}" data-f="${f}"><option value="">— none —</option>${d.headers.map(h=>`<option ${map[k][f]===h?'selected':''}>${esc(h)}</option>`).join('')}</select></div>`).join('')+'</div>'+(k==='litho'?litExtra(d):k==='screen'?scrExtra(d):''):'')+'</div>'}).join('');
  document.querySelectorAll('#uploads input[type=file]').forEach(i=>i.onchange=()=>i.files[0]&&loadFile(i.dataset.k,i.files[0]));
- document.querySelectorAll('#uploads select').forEach(s=>s.onchange=()=>{if(s.dataset.s!==undefined)xs[+s.dataset.s][s.dataset.f]=s.value;else map[s.dataset.k][s.dataset.f]=s.value;refreshHoleLists();draw()});
- document.querySelectorAll('#uploads button[data-act]').forEach(b=>b.onclick=()=>{if(b.dataset.act==='add')xs.push({});else xs.pop();renderUploads();refreshHoleLists();draw()})}
+ document.querySelectorAll('#uploads select').forEach(s=>s.onchange=()=>{if(s.dataset.s!==undefined)(s.dataset.k==='screen'?sxs:xs)[+s.dataset.s][s.dataset.f]=s.value;else map[s.dataset.k][s.dataset.f]=s.value;refreshHoleLists();draw()});
+ document.querySelectorAll('#uploads button[data-act]').forEach(b=>b.onclick=()=>{const L=b.dataset.k==='screen'?sxs:xs;if(b.dataset.act==='add')L.push({});else L.pop();renderUploads();refreshHoleLists();draw()})}
 function litExtra(d){const opt=v=>`<option value="">— none —</option>`+d.headers.map(h=>`<option ${v===h?'selected':''}>${esc(h)}</option>`).join('');
  return xs.map((s,i)=>`<div class="stat"><b>Extra interval set ${i+2}</b></div><div class="map">`+[['from','Depth from'],['to','Depth to'],['desc','Lithology']].map(([f,l])=>`<div><label>${l}</label><select data-k="litho" data-s="${i}" data-f="${f}">${opt(s[f])}</select></div>`).join('')+'</div>').join('')
  +`<div class="row" style="margin-top:8px"><button class="sec" data-act="add">+ Add another from / to / lithology set</button>`+(xs.length?`<button class="sec" data-act="del">Remove last set</button>`:'')+`</div><div class="stat">Use extra sets when each row has several from / to / lithology columns. Tables with one interval per row need only the first set.</div>`}
+function scrExtra(d){const opt=v=>`<option value="">— none —</option>`+d.headers.map(h=>`<option ${v===h?'selected':''}>${esc(h)}</option>`).join('');
+ return sxs.map((s,i)=>`<div class="stat"><b>Extra screen interval ${i+2}</b></div><div class="map">`+[['from','Screen from'],['to','Screen to']].map(([f,l])=>`<div><label>${l}</label><select data-k="screen" data-s="${i}" data-f="${f}">${opt(s[f])}</select></div>`).join('')+'</div>').join('')
+ +`<div class="row" style="margin-top:8px"><button class="sec" data-k="screen" data-act="add">+ Add another screen interval</button>`+(sxs.length?`<button class="sec" data-k="screen" data-act="del">Remove last</button>`:'')+`</div><div class="stat">Use extra intervals when each row has several screen from / to column pairs. A table with one screen per row (several rows per borehole) needs only the first.</div>`}
 let excluded=new Set();
 function allHoles(){const m=map.collar,c=data.collar;if(!c||!m||!m.id||!m.gl)return[];const H={},ref=$('#ref').value;
  c.rows.forEach(r=>{const id=String(r[m.id]).trim();if(!id)return;const gl=num(r[m.gl]);if(isNaN(gl))return;let toc=num(r[m.toc]);if(isNaN(toc))toc=gl;
   H[id]={id,gl,toc,td:num(r[m.td]),x:num(r[m.x]),y:num(r[m.y]),ch:num(r[m.chain]),lit:[],scr:[],wl:null}});
  const rd=(k,fn)=>{const d=data[k],mm=map[k];if(!d||!mm||!mm.id)return;d.rows.forEach(r=>{const h=H[String(r[mm.id]).trim()];if(h)fn(h,r,mm)})};
  rd('litho',(h,r,mm)=>{[mm,...xs].forEach(m=>{const a=num(r[m.from]),b=num(r[m.to]);if(!isNaN(a)&&!isNaN(b))h.lit.push({a,b,d:String(r[m.desc]??'').trim()||'Unknown'})})});
- rd('screen',(h,r,mm)=>{const a=num(r[mm.from]),b=num(r[mm.to]);if(!isNaN(a)&&!isNaN(b))h.scr.push({a,b})});
+ rd('screen',(h,r,mm)=>{[mm,...sxs].forEach(m=>{const a=num(r[m.from]),b=num(r[m.to]);if(!isNaN(a)&&!isNaN(b))h.scr.push({a,b})})});
  rd('water',(h,r,mm)=>{const d=num(r[mm.d]);if(!isNaN(d))h.wl=d});
  return Object.values(H).map(h=>{h.lit.sort((p,q)=>p.a-q.a);if(isNaN(h.td))h.td=Math.max(0,...h.lit.map(l=>l.b),...h.scr.map(s=>s.b));
   const base=ref==='toc'?h.toc:h.gl;h.E=d=>base-d;return h})}
