@@ -45,6 +45,7 @@ button.sec{background:transparent;color:var(--ink);border:1px solid var(--line)}
 <label>Borehole log width <span id="lwv">26</span> px</label><input type="range" id="lw" min="1" max="60" step="1" value="26" style="width:100%">
 <label><input type="checkbox" id="corr" checked style="width:auto"> Correlate matching lithologies</label>
 <label><input type="checkbox" id="wl" checked style="width:auto"> Show water levels</label>
+<label><input type="checkbox" id="oflab" checked style="width:auto"> Show offset / azimuth labels above boreholes</label>
 <label>Boreholes shown</label><div class="chips" id="chips"></div>
 </div></aside>
 <section><div id="wrap"><div class="empty">Upload your data (or load the sample) to draw a section.</div></div>
@@ -117,7 +118,7 @@ const colour=c=>{const k=KW.find(([w])=>c.includes(w));if(k)return k[1];if(!pale
 function draw(){const hs=sectionHoles(),wrap=$('#wrap');
  if(!hs.length){wrap.innerHTML='<div class="empty">Upload collar and lithology data (or load the sample) to draw a section.</div>';$('#info').textContent='';$('#mapwrap').innerHTML='';return}
  $('#vsv').textContent=(+$('#vs').value).toFixed(1);$('#lwv').textContent=$('#lw').value;
- const lw=+$('#lw').value,u=esc($('#unit').value),W=Math.max(1000,hs.length*120),ml=80,mr=40,mt=105,plotW=W-ml-mr;
+ const lw=+$('#lw').value,u=esc($('#unit').value),W=Math.max(1000,hs.length*120),ml=80,mr=40,mt=($('#oflab').checked&&secLine?105:75),plotW=W-ml-mr;
  const c0=hs[0].ch,c1=hs[hs.length-1].ch,sx=(plotW-lw*2-30)/((c1-c0)||1);
  const X=h=>hs.length===1?ml+plotW/2:ml+lw+(h.ch-c0)*sx;
  let zmax=Math.max(...hs.map(h=>Math.max(h.gl,h.toc))),zmin=Math.min(...hs.map(h=>h.gl-h.td));
@@ -146,7 +147,7 @@ function draw(){const hs=sectionHoles(),wrap=$('#wrap');
   if(h.toc!==h.gl)s+=`<line x1="${cx}" x2="${cx}" y1="${Y(h.gl)}" y2="${top}" stroke="#222" stroke-width="3"/>`;
   if($('#wl').checked&&h.wl!=null){const y=Y(h.E(h.wl)),xx=x0-6;s+=`<polygon points="${xx-5},${y-7} ${xx+5},${y-7} ${xx},${y}" fill="#1d6fd6"/><text x="${xx-8}" y="${y+4}" text-anchor="end" font-size="9" fill="#1d6fd6">${h.E(h.wl).toFixed(2)}</text>`}
   s+=`<text x="${x}" y="${Math.min(top,Y(h.gl))-10}" text-anchor="middle" font-size="12" font-weight="700" fill="#111">${esc(h.id)}</text>`;
-  if(secLine&&h.oaz!==undefined){const yt=Math.min(top,Y(h.gl))-10,on=h.off<0.05;s+=`<text x="${x}" y="${yt-13}" text-anchor="middle" font-size="9" fill="#555">${on?'on line':h.off.toFixed(h.off<10?1:0)+' '+u+' '+compass(h.oaz)}</text>`+(on?'':`<text x="${x}" y="${yt-24}" text-anchor="middle" font-size="9" fill="#555">az ${Math.round(h.oaz)}°</text>`)}
+  if($('#oflab').checked&&secLine&&h.oaz!==undefined){const yt=Math.min(top,Y(h.gl))-10,on=h.off<0.05;s+=`<text x="${x}" y="${yt-13}" text-anchor="middle" font-size="9" fill="#555">${on?'on line':h.off.toFixed(h.off<10?1:0)+' '+u+' '+compass(h.oaz)}</text>`+(on?'':`<text x="${x}" y="${yt-24}" text-anchor="middle" font-size="9" fill="#555">az ${Math.round(h.oaz)}°</text>`)}
   s+=`<text x="${x}" y="${Y(h.gl)-0+0}" dy="-2" text-anchor="middle" font-size="0"></text>`;
   s+=`<text x="${x}" y="${Y(h.gl-h.td)+14}" text-anchor="middle" font-size="10" fill="#444">TD ${+h.td.toFixed(2)}</text>`;
   s+=`<text x="${x}" y="${mt+plotH+22}" text-anchor="middle" font-size="10" fill="#444">${isNaN(h.ch)?'':h.ch.toFixed(0)}</text>`});
@@ -189,7 +190,7 @@ function drawMap(hs){const mw=$('#mapwrap'),has=h=>!isNaN(h.x)&&!isNaN(h.y),all=
 const svgBlob=e=>new Blob([new XMLSerializer().serializeToString(e)],{type:'image/svg+xml'});
 $('#msvg').onclick=()=>{const e=$('#mapsvg');if(e)dl('borehole_map.svg',svgBlob(e))};
 $('#mpng').onclick=()=>{const e=$('#mapsvg');if(!e)return;const vb=e.viewBox.baseVal,img=new Image(),url=URL.createObjectURL(svgBlob(e));img.onload=()=>{const c=document.createElement('canvas');c.width=vb.width*2;c.height=vb.height*2;c.getContext('2d').drawImage(img,0,0,c.width,c.height);c.toBlob(b=>dl('borehole_map.png',b));URL.revokeObjectURL(url)};img.src=url};
-['ref','s0','s1','off','unit','title','vs','lw','corr','wl'].forEach(id=>$('#'+id).addEventListener('input',()=>{if(id==='ref')refreshHoleLists();draw()}));
+['ref','s0','s1','off','unit','title','vs','lw','corr','wl','oflab'].forEach(id=>$('#'+id).addEventListener('input',()=>{if(id==='ref')refreshHoleLists();draw()}));
 $('#sample').onclick=()=>{let c='HoleID,Easting,Northing,GroundElev,TopCasingElev,TotalDepth\n',l='HoleID,From,To,Lithology\n',sc='HoleID,From,To\n',w='HoleID,DepthToWater\n';
  for(let i=0;i<6;i++){const id='BH0'+(i+1),gl=(12.4-0.35*i+(i==3?.5:0)).toFixed(2),td=14+(i%3);
   c+=`${id},${1570000+i*45},${5180000+i*10+(i%2?3:-2)},${gl},${(+gl+0.8).toFixed(2)},${td}\n`;
