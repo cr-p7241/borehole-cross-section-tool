@@ -60,7 +60,8 @@ const T={
  collar:{label:'1. Borehole collars',f:[['id','Hole ID',/(hole|bore|well|loc|point).*(id|name|no)|^(id|name|hole|bore|well)/i],['gl','Ground elevation',/^(gl|rl|ground|surface|elev)/i],['toc','Top of casing elev.',/toc|casing|riser/i],['td','Total depth',/total|^td|final|max.*depth|^depth/i],['x','Easting (X)',/^(x|east)/i],['y','Northing (Y)',/^(y|north)/i],['chain','Chainage (if no X/Y)',/chain|dist|station/i]]},
  litho:{label:'2. Lithology intervals',f:[['id','Hole ID',/(hole|bore|well|loc|point).*(id|name|no)|^(id|name|hole|bore|well)/i],['from','Depth from',/^(from|top|start|depth.?from)/i],['to','Depth to',/^(to|bottom|base|end|depth.?to)/i],['desc','Lithology',/lith|desc|material|soil|geol|strat/i]]},
  screen:{label:'3. Screen intervals (optional)',f:[['id','Hole ID',/(hole|bore|well|loc|point).*(id|name|no)|^(id|name|hole|bore|well)/i],['from','Screen from',/^(from|top|start|depth.?from)/i],['to','Screen to',/^(to|bottom|base|end|depth.?to)/i]]},
- water:{label:'4. Water levels (optional)',f:[['id','Hole ID',/(hole|bore|well|loc|point).*(id|name|no)|^(id|name|hole|bore|well)/i],['d','Depth to water',/water|swl|gwl|depth|level/i]]}
+ water:{label:'4. Water levels (optional)',f:[['id','Hole ID',/(hole|bore|well|loc|point).*(id|name|no)|^(id|name|hole|bore|well)/i],['d','Depth to water',/water|swl|gwl|depth|level/i]]},
+ topo:{label:'5. Topography (optional)',f:[['x','Easting (X)',/^(x|east)/i],['y','Northing (Y)',/^(y|north)/i],['z','Elevation',/^(z|elev|rl|height|ground)/i],['d','Distance along section (if no X/Y)',/dist|chain|station/i]]}
 };
 const data={},map={},xs=[],sxs=[];
 function parseText(t){const first=t.split(/\r?\n/)[0];const d=first.includes('\t')?'\t':(first.split(';').length>first.split(',').length?';':',');
@@ -89,6 +90,12 @@ function litExtra(d){const opt=v=>`<option value="">— none —</option>`+d.hea
 function scrExtra(d){const opt=v=>`<option value="">— none —</option>`+d.headers.map(h=>`<option ${v===h?'selected':''}>${esc(h)}</option>`).join('');
  return sxs.map((s,i)=>`<div class="stat"><b>Extra screen interval ${i+2}</b></div><div class="map">`+[['from','Screen from'],['to','Screen to']].map(([f,l])=>`<div><label>${l}</label><select data-k="screen" data-s="${i}" data-f="${f}">${opt(s[f])}</select></div>`).join('')+'</div>').join('')
  +`<div class="row" style="margin-top:8px"><button class="sec" data-k="screen" data-act="add">+ Add another screen interval</button>`+(sxs.length?`<button class="sec" data-k="screen" data-act="del">Remove last</button>`:'')+`</div><div class="stat">Use extra intervals when each row has several screen from / to column pairs. A table with one screen per row (several rows per borehole) needs only the first.</div>`}
+function topoPts(){const d=data.topo,m=map.topo;if(!d||!m||!m.z)return[];const out=[];
+ d.rows.forEach(r=>{const z=num(r[m.z]);if(isNaN(z))return;let c;const x=num(r[m.x]),y=num(r[m.y]);
+  if(secLine&&!isNaN(x)&&!isNaN(y)){const {a,dx,dy,L,mo}=secLine,t=((x-a.x)*dx+(y-a.y)*dy)/L;if(Math.hypot(x-(a.x+dx*t/L),y-(a.y+dy*t/L))>mo)return;c=t}
+  else{c=num(r[m.d]);if(isNaN(c))return}
+  out.push([c,z])});
+ return out.sort((p,q)=>p[0]-q[0])}
 let excluded=new Set();
 function allHoles(){const m=map.collar,c=data.collar;if(!c||!m||!m.id||!m.gl)return[];const H={},ref=$('#ref').value;
  c.rows.forEach(r=>{const id=String(r[m.id]).trim();if(!id)return;const gl=num(r[m.gl]);if(isNaN(gl))return;let toc=num(r[m.toc]);if(isNaN(toc))toc=gl;
@@ -121,7 +128,7 @@ function draw(){const hs=sectionHoles(),wrap=$('#wrap');
  const lw=+$('#lw').value,u=esc($('#unit').value),W=Math.max(1000,hs.length*120),ml=80,mr=40,mt=($('#oflab').checked&&secLine?105:75),plotW=W-ml-mr;
  const c0=hs[0].ch,c1=hs[hs.length-1].ch,sx=(plotW-lw*2-30)/((c1-c0)||1);
  const X=h=>hs.length===1?ml+plotW/2:ml+lw+(h.ch-c0)*sx;
- let zmax=Math.max(...hs.map(h=>Math.max(h.gl,h.toc))),zmin=Math.min(...hs.map(h=>h.gl-h.td));
+ const tp=topoPts().filter(p=>p[0]>=c0&&p[0]<=c1);let zmax=Math.max(...hs.map(h=>Math.max(h.gl,h.toc)),...tp.map(p=>p[1])),zmin=Math.min(...hs.map(h=>h.gl-h.td),...tp.map(p=>p[1]));
  const rng=zmax-zmin||1,step=[0.5,1,2,5,10,20,50,100].find(s=>rng/s<=10)||200;zmax=Math.ceil((zmax+rng*.03)/step)*step;zmin=Math.floor(zmin/step)*step;
  const plotH=380*(+$('#vs').value),sy=plotH/(zmax-zmin),Y=z=>mt+(zmax-z)*sy;
  const ve=hs.length>1?sy/sx:NaN;
@@ -135,7 +142,8 @@ function draw(){const hs=sectionHoles(),wrap=$('#wrap');
  if($('#corr').checked)for(let i=0;i<hs.length-1;i++){const a=hs[i],b=hs[i+1],used=new Set();
   a.lit.forEach(l=>{const j=b.lit.findIndex((m,k)=>!used.has(k)&&m.c===l.c);if(j<0)return;used.add(j);const m=b.lit[j],xa=X(a)+lw/2,xb=X(b)-lw/2;
    s+=`<polygon points="${xa},${Y(a.E(l.a))} ${xb},${Y(b.E(m.a))} ${xb},${Y(b.E(m.b))} ${xa},${Y(a.E(l.b))}" fill="${colour(l.c)}" fill-opacity=".45" stroke="#555" stroke-width=".6" stroke-opacity=".6"/>`})}
- s+=`<polyline points="${hs.map(h=>`${X(h)},${Y(h.gl)}`).join(' ')}" fill="none" stroke="#6b4a1e" stroke-width="1.6" stroke-dasharray="6 3"/>`;
+ if(tp.length>1){const TX=c=>ml+lw+(c-c0)*sx,pts=tp.map(p=>`${TX(p[0])},${Y(p[1])}`).join(' ');s+=`<polygon points="${pts} ${TX(tp[tp.length-1][0])},${mt} ${TX(tp[0][0])},${mt}" fill="#6b4a1e" fill-opacity=".07"/><polyline points="${pts}" fill="none" stroke="#6b4a1e" stroke-width="2" stroke-linejoin="round"/>`}
+ else s+=`<polyline points="${hs.map(h=>`${X(h)},${Y(h.gl)}`).join(' ')}" fill="none" stroke="#6b4a1e" stroke-width="1.6" stroke-dasharray="6 3"/>`;
  if($('#wl').checked){const w=hs.filter(h=>h.wl!=null);if(w.length>1)s+=`<polyline points="${w.map(h=>`${X(h)-lw/2-6},${Y(h.E(h.wl))}`).join(' ')}" fill="none" stroke="#1d6fd6" stroke-width="1.3" stroke-dasharray="3 3"/>`}
  hs.forEach(h=>{const x=X(h),x0=x-lw/2;
   if(!h.lit.length)s+=`<rect x="${x0}" y="${Y(h.gl)}" width="${lw}" height="${h.td*sy}" fill="#eee" stroke="#333"/>`;
@@ -154,10 +162,10 @@ function draw(){const hs=sectionHoles(),wrap=$('#wrap');
  s+=`<text x="${ml+plotW/2}" y="${mt+plotH+40}" text-anchor="middle" font-size="12" fill="#333">Distance along section (${u})</text>`;
  let ly=mt+plotH+58;cats.forEach((c,i)=>{const lx=ml+(i%4)*((plotW)/4),yy=ly+Math.floor(i/4)*20;s+=`<rect x="${lx}" y="${yy-10}" width="16" height="12" fill="${colour(c)}" stroke="#333" stroke-width=".6"/><text x="${lx+22}" y="${yy}" font-size="11" fill="#222">${esc(c.charAt(0).toUpperCase()+c.slice(1))}</text>`});
  const yy=ly+Math.ceil(cats.length/4)*20;
- s+=`<rect x="${ml}" y="${yy-10}" width="16" height="12" fill="url(#scr)" stroke="#111" stroke-width=".6"/><text x="${ml+22}" y="${yy}" font-size="11" fill="#222">Screen</text><polygon points="${ml+90},${yy-9} ${ml+100},${yy-9} ${ml+95},${yy+1}" fill="#1d6fd6"/><text x="${ml+106}" y="${yy}" font-size="11" fill="#222">Water level</text><line x1="${ml+190}" x2="${ml+215}" y1="${yy-4}" y2="${yy-4}" stroke="#6b4a1e" stroke-width="1.6" stroke-dasharray="6 3"/><text x="${ml+221}" y="${yy}" font-size="11" fill="#222">Ground level</text></svg>`;
+ s+=`<rect x="${ml}" y="${yy-10}" width="16" height="12" fill="url(#scr)" stroke="#111" stroke-width=".6"/><text x="${ml+22}" y="${yy}" font-size="11" fill="#222">Screen</text><polygon points="${ml+90},${yy-9} ${ml+100},${yy-9} ${ml+95},${yy+1}" fill="#1d6fd6"/><text x="${ml+106}" y="${yy}" font-size="11" fill="#222">Water level</text><line x1="${ml+190}" x2="${ml+215}" y1="${yy-4}" y2="${yy-4}" stroke="#6b4a1e" stroke-width="${tp.length>1?2:1.6}"${tp.length>1?'':' stroke-dasharray="6 3"'}/><text x="${ml+221}" y="${yy}" font-size="11" fill="#222">${tp.length>1?'Topography':'Ground level (between boreholes)'}</text></svg>`;
  wrap.innerHTML=s;
  const skipped=allHoles().length-excluded.size-hs.length;
- $('#info').textContent=`${hs.length} boreholes plotted`+(skipped>0?` · ${skipped} omitted (beyond max offset or missing coordinates)`:'');drawMap(hs)}
+ $('#info').textContent=`${hs.length} boreholes plotted`+(skipped>0?` · ${skipped} omitted (beyond max offset or missing coordinates)`:'')+(tp.length>1?` · ${tp.length} topography points plotted`:'');drawMap(hs)}
 function dl(name,blob){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
 $('#svgx').onclick=()=>{const e=$('#svg');if(!e)return;dl('cross_section.svg',new Blob([new XMLSerializer().serializeToString(e)],{type:'image/svg+xml'}))};
 $('#pngx').onclick=()=>{const e=$('#svg');if(!e)return;const vb=e.viewBox.baseVal,img=new Image(),url=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(e)],{type:'image/svg+xml'}));
