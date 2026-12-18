@@ -44,6 +44,8 @@ button.sec{background:transparent;color:var(--ink);border:1px solid var(--line)}
 <label>Vertical stretch <span id="vsv">1.0</span>×</label><input type="range" id="vs" min="0.5" max="2.5" step="0.1" value="1" style="width:100%">
 <label>Borehole log width <span id="lwv">26</span> px</label><input type="range" id="lw" min="1" max="60" step="1" value="26" style="width:100%">
 <label><input type="checkbox" id="corr" checked style="width:auto"> Correlate matching lithologies</label>
+<label style="margin-left:18px"><input type="checkbox" id="pinch" checked style="width:auto"> Show pinch-outs (unit missing in a neighbouring hole)</label>
+<label style="margin-left:18px"><input type="checkbox" id="tent" checked style="width:auto"> Dashed links across shallower holes; fade unproven bases</label>
 <label><input type="checkbox" id="wl" checked style="width:auto"> Show water levels</label>
 <label><input type="checkbox" id="oflab" checked style="width:auto"> Show offset / azimuth labels above boreholes</label>
 <label>Boreholes shown</label><div class="chips" id="chips"></div>
@@ -122,6 +124,26 @@ let secLine=null;function sectionHoles(){secLine=null;let hs=allHoles().filter(h
 const KW=[['regolith','#8a6f4d'],['weathered','#b58b6a'],['pumice','#ece4c4'],['mudstone','#7f9a86'],['shale','#6e7f96'],['volcanic','#d19a5c'],['fill','#b9a58b'],['topsoil','#6b5a3e'],['peat','#4a3b2a'],['clay','#a8704f'],['silt','#c9b37e'],['gravel','#c7c1b4'],['cobble','#a5a8a0'],['boulder','#8d908b'],['sand','#f0d878'],['rock','#7d8794'],['basalt','#6c7480'],['greywacke','#7a8a8a'],['limestone','#d9d4c0'],['loam','#7b6a45']];
 const palette={};const cat=d=>d.toLowerCase().trim();
 const colour=c=>{const k=KW.find(([w])=>c.includes(w));if(k)return k[1];if(!palette[c]){let h=0;for(const ch of c)h=(h*31+ch.charCodeAt(0))%360;palette[c]=`hsl(${h},35%,72%)`}return palette[c]};
+function corrSvg(hs,X,Y,lw){let o='',tent=false,gid=0;const pin=$('#pinch').checked,tn=$('#tent').checked,eps=1e-6;
+ const ln=(x1,y1,x2,y2)=>`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#444" stroke-width="1.4" stroke-dasharray="6 4"/>`;
+ const wedge=(u,x0,yt,yb,x1,y1)=>`<polygon points="${x0},${yt} ${x1},${y1} ${x0},${yb}" fill="${colour(u.c)}" fill-opacity=".45" stroke="#555" stroke-width=".6" stroke-opacity=".6"/>`;
+ const apex=(lit,mp,other,ix)=>{for(let k=ix-1;k>=0;k--)if(mp[k]>=0){const u=other.lit[mp[k]];return u.b<other.td-eps?Y(other.E(u.b)):null}
+  for(let k=ix+1;k<lit.length;k++)if(mp[k]>=0)return Y(other.E(other.lit[mp[k]].a));return null};
+ for(let i=0;i<hs.length-1;i++){const a=hs[i],b=hs[i+1],xa=X(a)+lw/2,xb=X(b)-lw/2,used=new Set(),ab=a.lit.map(()=>-1),ba=b.lit.map(()=>-1);
+  a.lit.forEach((l,ia)=>{const j=b.lit.findIndex((m,k)=>!used.has(k)&&m.c===l.c);if(j<0)return;used.add(j);ab[ia]=j;ba[j]=ia;
+   const m=b.lit[j],col=colour(l.c),pts=`${xa},${Y(a.E(l.a))} ${xb},${Y(b.E(m.a))} ${xb},${Y(b.E(m.b))} ${xa},${Y(a.E(l.b))}`;
+   if(tn&&(l.b>=a.td-eps||m.b>=b.td-eps)){const id='fd'+(gid++);
+    o+=`<linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".45"/><stop offset=".55" stop-color="${col}" stop-opacity=".45"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient><polygon points="${pts}" fill="url(#${id})"/><line x1="${xa}" y1="${Y(a.E(l.a))}" x2="${xb}" y2="${Y(b.E(m.a))}" stroke="#555" stroke-width=".6" stroke-opacity=".6"/>`}
+   else o+=`<polygon points="${pts}" fill="${col}" fill-opacity=".45" stroke="#555" stroke-width=".6" stroke-opacity=".6"/>`});
+  if(pin){a.lit.forEach((l,ia)=>{if(ab[ia]>=0)return;const y=apex(a.lit,ab,b,ia);if(y!=null)o+=wedge(l,xa,Y(a.E(l.a)),Y(a.E(l.b)),xb,y)});
+   b.lit.forEach((m,ib)=>{if(ba[ib]>=0)return;const y=apex(b.lit,ba,a,ib);if(y!=null)o+=wedge(m,xb,Y(b.E(m.a)),Y(b.E(m.b)),xa,y)})}}
+ if(tn)for(let i=0;i<hs.length-2;i++){const a=hs[i];a.lit.forEach(l=>{if(hs[i+1].lit.some(m=>m.c===l.c))return;
+  let jt=-1;for(let j=i+2;j<hs.length;j++)if(hs[j].lit.some(m=>m.c===l.c)){jt=j;break}
+  if(jt<0)return;const h=hs[jt],m=h.lit.find(u=>u.c===l.c),Ea=a.E(l.a),Ej=h.E(m.a);
+  for(let k=i+1;k<jt;k++){const t=(hs[k].ch-a.ch)/((h.ch-a.ch)||1);if(hs[k].E(hs[k].td)<=Ea+(Ej-Ea)*t)return}
+  const xa=X(a)+lw/2,xb=X(h)-lw/2;tent=true;o+=ln(xa,Y(Ea),xb,Y(Ej));
+  if(l.b<a.td-eps&&m.b<h.td-eps)o+=ln(xa,Y(a.E(l.b)),xb,Y(h.E(m.b)))})}
+ return{svg:o,tent}}
 function draw(){const hs=sectionHoles(),wrap=$('#wrap');
  if(!hs.length){wrap.innerHTML='<div class="empty">Upload collar and lithology data (or load the sample) to draw a section.</div>';$('#info').textContent='';$('#mapwrap').innerHTML='';return}
  $('#vsv').textContent=(+$('#vs').value).toFixed(1);$('#lwv').textContent=$('#lw').value;
@@ -139,9 +161,7 @@ function draw(){const hs=sectionHoles(),wrap=$('#wrap');
  if(!isNaN(ve))s+=`<text x="${W/2}" y="44" text-anchor="middle" font-size="11" fill="#555">Vertical exaggeration ≈ ${ve.toFixed(1)}×</text>`;
  for(let z=zmin;z<=zmax+1e-9;z+=step){const y=Y(z);s+=`<line x1="${ml-6}" x2="${W-mr}" y1="${y}" y2="${y}" stroke="#e5e5e5"/><line x1="${ml-6}" x2="${ml}" y1="${y}" y2="${y}" stroke="#333"/><text x="${ml-10}" y="${y+4}" text-anchor="end" font-size="11" fill="#333">${+z.toFixed(2)}</text>`}
  s+=`<line x1="${ml}" x2="${ml}" y1="${mt}" y2="${mt+plotH}" stroke="#333"/><text transform="translate(18 ${mt+plotH/2}) rotate(-90)" text-anchor="middle" font-size="12" fill="#333">Elevation (${u})</text>`;
- if($('#corr').checked)for(let i=0;i<hs.length-1;i++){const a=hs[i],b=hs[i+1],used=new Set();
-  a.lit.forEach(l=>{const j=b.lit.findIndex((m,k)=>!used.has(k)&&m.c===l.c);if(j<0)return;used.add(j);const m=b.lit[j],xa=X(a)+lw/2,xb=X(b)-lw/2;
-   s+=`<polygon points="${xa},${Y(a.E(l.a))} ${xb},${Y(b.E(m.a))} ${xb},${Y(b.E(m.b))} ${xa},${Y(a.E(l.b))}" fill="${colour(l.c)}" fill-opacity=".45" stroke="#555" stroke-width=".6" stroke-opacity=".6"/>`})}
+ let anyTent=false;if($('#corr').checked){const cs=corrSvg(hs,X,Y,lw);s+=cs.svg;anyTent=cs.tent}
  if(tp.length>1){const TX=c=>ml+lw+(c-c0)*sx,pts=tp.map(p=>`${TX(p[0])},${Y(p[1])}`).join(' ');s+=`<polygon points="${pts} ${TX(tp[tp.length-1][0])},${mt} ${TX(tp[0][0])},${mt}" fill="#6b4a1e" fill-opacity=".07"/><polyline points="${pts}" fill="none" stroke="#6b4a1e" stroke-width="2" stroke-linejoin="round"/>`}
  else s+=`<polyline points="${hs.map(h=>`${X(h)},${Y(h.gl)}`).join(' ')}" fill="none" stroke="#6b4a1e" stroke-width="1.6" stroke-dasharray="6 3"/>`;
  if($('#wl').checked){const w=hs.filter(h=>h.wl!=null);if(w.length>1)s+=`<polyline points="${w.map(h=>`${X(h)-lw/2-6},${Y(h.E(h.wl))}`).join(' ')}" fill="none" stroke="#1d6fd6" stroke-width="1.3" stroke-dasharray="3 3"/>`}
@@ -162,7 +182,7 @@ function draw(){const hs=sectionHoles(),wrap=$('#wrap');
  s+=`<text x="${ml+plotW/2}" y="${mt+plotH+40}" text-anchor="middle" font-size="12" fill="#333">Distance along section (${u})</text>`;
  let ly=mt+plotH+58;cats.forEach((c,i)=>{const lx=ml+(i%4)*((plotW)/4),yy=ly+Math.floor(i/4)*20;s+=`<rect x="${lx}" y="${yy-10}" width="16" height="12" fill="${colour(c)}" stroke="#333" stroke-width=".6"/><text x="${lx+22}" y="${yy}" font-size="11" fill="#222">${esc(c.charAt(0).toUpperCase()+c.slice(1))}</text>`});
  const yy=ly+Math.ceil(cats.length/4)*20;
- s+=`<rect x="${ml}" y="${yy-10}" width="16" height="12" fill="url(#scr)" stroke="#111" stroke-width=".6"/><text x="${ml+22}" y="${yy}" font-size="11" fill="#222">Screen</text><polygon points="${ml+90},${yy-9} ${ml+100},${yy-9} ${ml+95},${yy+1}" fill="#1d6fd6"/><text x="${ml+106}" y="${yy}" font-size="11" fill="#222">Water level</text><line x1="${ml+190}" x2="${ml+215}" y1="${yy-4}" y2="${yy-4}" stroke="#6b4a1e" stroke-width="${tp.length>1?2:1.6}"${tp.length>1?'':' stroke-dasharray="6 3"'}/><text x="${ml+221}" y="${yy}" font-size="11" fill="#222">${tp.length>1?'Topography':'Ground level (between boreholes)'}</text></svg>`;
+ s+=`<rect x="${ml}" y="${yy-10}" width="16" height="12" fill="url(#scr)" stroke="#111" stroke-width=".6"/><text x="${ml+22}" y="${yy}" font-size="11" fill="#222">Screen</text><polygon points="${ml+90},${yy-9} ${ml+100},${yy-9} ${ml+95},${yy+1}" fill="#1d6fd6"/><text x="${ml+106}" y="${yy}" font-size="11" fill="#222">Water level</text><line x1="${ml+190}" x2="${ml+215}" y1="${yy-4}" y2="${yy-4}" stroke="#6b4a1e" stroke-width="${tp.length>1?2:1.6}"${tp.length>1?'':' stroke-dasharray="6 3"'}/><text x="${ml+221}" y="${yy}" font-size="11" fill="#222">${tp.length>1?'Topography':'Ground level (between boreholes)'}</text>${anyTent?`<line x1="${ml+420}" x2="${ml+445}" y1="${yy-4}" y2="${yy-4}" stroke="#444" stroke-width="1.4" stroke-dasharray="6 4"/><text x="${ml+451}" y="${yy}" font-size="11" fill="#222">Tentative correlation</text>`:''}</svg>`;
  wrap.innerHTML=s;
  const skipped=allHoles().length-excluded.size-hs.length;
  $('#info').textContent=`${hs.length} boreholes plotted`+(skipped>0?` · ${skipped} omitted (beyond max offset or missing coordinates)`:'')+(tp.length>1?` · ${tp.length} topography points plotted`:'');drawMap(hs)}
@@ -198,7 +218,7 @@ function drawMap(hs){const mw=$('#mapwrap'),has=h=>!isNaN(h.x)&&!isNaN(h.y),all=
 const svgBlob=e=>new Blob([new XMLSerializer().serializeToString(e)],{type:'image/svg+xml'});
 $('#msvg').onclick=()=>{const e=$('#mapsvg');if(e)dl('borehole_map.svg',svgBlob(e))};
 $('#mpng').onclick=()=>{const e=$('#mapsvg');if(!e)return;const vb=e.viewBox.baseVal,img=new Image(),url=URL.createObjectURL(svgBlob(e));img.onload=()=>{const c=document.createElement('canvas');c.width=vb.width*2;c.height=vb.height*2;c.getContext('2d').drawImage(img,0,0,c.width,c.height);c.toBlob(b=>dl('borehole_map.png',b));URL.revokeObjectURL(url)};img.src=url};
-['ref','s0','s1','off','unit','title','vs','lw','corr','wl','oflab'].forEach(id=>$('#'+id).addEventListener('input',()=>{if(id==='ref')refreshHoleLists();draw()}));
+['ref','s0','s1','off','unit','title','vs','lw','corr','pinch','tent','wl','oflab'].forEach(id=>$('#'+id).addEventListener('input',()=>{if(id==='ref')refreshHoleLists();draw()}));
 $('#sample').onclick=()=>{let c='HoleID,Easting,Northing,GroundElev,TopCasingElev,TotalDepth\n',l='HoleID,From,To,Lithology\n',sc='HoleID,From,To\n',w='HoleID,DepthToWater\n';
  for(let i=0;i<6;i++){const id='BH0'+(i+1),gl=(12.4-0.35*i+(i==3?.5:0)).toFixed(2),td=14+(i%3);
   c+=`${id},${1570000+i*45},${5180000+i*10+(i%2?3:-2)},${gl},${(+gl+0.8).toFixed(2)},${td}\n`;
